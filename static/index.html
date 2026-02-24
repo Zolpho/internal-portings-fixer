@@ -1,64 +1,232 @@
 <!doctype html>
 <html>
 <head>
-  <meta charset="utf-8" />
+  <meta charset="utf-8">
   <title>Internal porting fixes</title>
   <style>
-    body { font-family: sans-serif; margin: 24px; }
-    input { width: 320px; padding: 6px; }
-    button { margin-right: 8px; padding: 6px 10px; }
-    pre { background: #111; color: #eee; padding: 12px; overflow: auto; }
-    select { padding: 6px; }
+    :root {
+      --bg:           #0f1117;
+      --surface:      #1a1d27;
+      --border:       #2e3344;
+      --accent:       #4f6ef7;
+      --accent-hover: #6b84ff;
+      --warning:      #e0a040;
+      --text:         #e2e4ef;
+      --muted:        #6b7280;
+      --mono: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 48px 20px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 32px 36px;
+      width: 100%;
+      max-width: 680px;
+    }
+
+    h3 {
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 24px;
+    }
+
+    .field { margin-bottom: 16px; }
+
+    .field-label {
+      display: block;
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    input:not([type="checkbox"]), select {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-size: 0.88rem;
+      font-family: var(--mono);
+      padding: 9px 12px;
+      width: 100%;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+
+    input:not([type="checkbox"]):focus, select:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(79,110,247,0.15);
+    }
+
+    select { cursor: pointer; }
+
+    .input-row {
+      display: flex;
+      gap: 14px;
+      align-items: flex-end;
+      margin-bottom: 16px;
+    }
+
+    .input-row .field       { margin-bottom: 0; flex: 1; }
+    .input-row .field-narrow { margin-bottom: 0; flex: 0 0 140px; }
+
+    /* ── Dry-run banner ── */
+    .dry-run-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 18px;
+      padding: 10px 14px;
+      background: rgba(224,160,64,0.07);
+      border: 1px solid rgba(224,160,64,0.25);
+      border-radius: 7px;
+    }
+
+    .dry-run-row input[type="checkbox"] {
+      width: 15px; height: 15px;
+      accent-color: var(--warning);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .dry-run-row .dry-label {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--warning);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .dry-run-row .dry-hint {
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    /* ── Buttons ── */
+    .btn-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 22px;
+    }
+
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 9px 18px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      font-family: var(--mono);
+      cursor: pointer;
+      letter-spacing: 0.03em;
+      transition: background 0.15s, transform 0.1s;
+    }
+
+    button:hover  { background: var(--accent-hover); }
+    button:active { transform: scale(0.97); }
+
+    /* ── Output ── */
+    pre {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      color: #86efac;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      line-height: 1.6;
+      padding: 16px;
+      overflow: auto;
+      max-height: 420px;
+      min-height: 56px;
+      white-space: pre-wrap;
+      word-break: break-all;
+      margin-top: 4px;
+    }
+
+    pre:empty::before {
+      content: '// output will appear here';
+      color: var(--muted);
+    }
   </style>
 </head>
 <body>
-  <h3>Internal porting fixes</h3>
+  <div class="card">
+    <h3>Internal porting fixes</h3>
 
-  <div>
-    <input id="inp" placeholder="0449510080 or 0449510080-89 (max 100)" />
+    <!-- Number input + ENP target side-by-side -->
+    <div class="input-row">
+      <div class="field">
+        <label class="field-label" for="inp">Phone number / range</label>
+        <input id="inp" placeholder="0449510080  or  0449510080-89  (max 100)">
+      </div>
+      <div class="field field-narrow">
+        <label class="field-label" for="enptarget">ENP target</label>
+        <select id="enptarget">
+          <option value="NXP1" selected>NXP1</option>
+          <option value="NXP2">NXP2</option>
+        </select>
+      </div>
+    </div>
 
-    <label style="margin-left:12px; display: inline-flex; align-items: center; gap: 0px;">
-      <input type="checkbox" id="dry" /> dry-run
-    </label>
+    <!-- Dry-run — between input row and action buttons -->
+    <div class="dry-run-row">
+      <input type="checkbox" id="dry">
+      <label class="dry-label" for="dry">Dry-run</label>
+      <span class="dry-hint">— preview changes without writing to any database</span>
+    </div>
 
-    <label style="margin-left:12px;">ENP target:</label>
-    <select id="enp_target">
-      <option value="NXP1" selected>NXP1</option>
-      <option value="NXP2">NXP2</option>
-    </select>
+    <!-- Action buttons -->
+    <div class="btn-row">
+      <button onclick="callFix('fix/enp')">fix ENP</button>
+      <button onclick="callFix('fix/nprn')">fix nprn-routing</button>
+      <button onclick="callFix('fix/disp')">fix disp routing</button>
+    </div>
+
+    <!-- API token -->
+    <div class="field">
+      <label class="field-label" for="token">API token</label>
+      <input id="token" placeholder="x-api-token">
+    </div>
+
+    <pre id="out"></pre>
   </div>
-
-  <div style="margin-top:12px;">
-    <button onclick="callFix('/fix/enp')">fix ENP</button>
-    <button onclick="callFix('/fix/nprn')">fix nprn-routing</button>
-    <button onclick="callFix('/fix/disp')">fix disp routing</button>
-  </div>
-
-  <div style="margin-top:12px;">
-    <label>API token:</label>
-    <input id="token" placeholder="x-api-token" style="width:420px;" />
-  </div>
-
-  <pre id="out" style="margin-top:12px;"></pre>
 
   <script>
     async function callFix(path) {
-      const input = document.getElementById('inp').value;
-      const dry_run = document.getElementById('dry').checked;
-      const enp_target = document.getElementById('enp_target').value;
-      const token = document.getElementById('token').value;
+      const input      = document.getElementById('inp').value;
+      const dry_run    = document.getElementById('dry').checked;
+      const enp_target = document.getElementById('enptarget').value;
+      const token      = document.getElementById('token').value;
 
       const res = await fetch(path, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-token': token
-        },
-        body: JSON.stringify({ input, dry_run, enp_target })
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-token': token },
+        body:    JSON.stringify({ input, dry_run, enp_target })
       });
 
       let text = await res.text();
-      try { text = JSON.stringify(JSON.parse(text), null, 2); } catch (e) {}
+      try { text = JSON.stringify(JSON.parse(text), null, 2); } catch(e) {}
       document.getElementById('out').textContent = text;
     }
   </script>
