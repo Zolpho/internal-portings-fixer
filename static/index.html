@@ -2,6 +2,7 @@
 <html>
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Internal porting fixes</title>
   <style>
     :root {
@@ -172,6 +173,30 @@
 
     button:hover  { background: var(--accent-hover); }
     button:active { transform: scale(0.97); }
+    button:disabled { opacity: .6; cursor: wait; }
+
+    .result {
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 7px;
+      padding: 16px;
+      margin-bottom: 16px;
+      font-size: .88rem;
+      line-height: 1.6;
+      overflow-wrap: anywhere;
+    }
+    .result[data-tone="success"] { border-left-color: #86efac; }
+    .result[data-tone="warning"] { border-left-color: var(--warning); }
+    .result h4 { font-size: .95rem; margin-bottom: 8px; }
+    .result p + p { margin-top: 8px; }
+    details summary { cursor: pointer; font-size: .8rem; color: var(--text); }
+    details pre { margin-top: 10px; }
+    @media (max-width: 480px) {
+      body { padding: 20px 12px; }
+      .card { padding: 24px 18px; }
+      .input-row { flex-wrap: wrap; }
+      .input-row .field { flex-basis: 100%; }
+    }
 
     /* ── Output ── */
     pre {
@@ -239,27 +264,135 @@
       <input id="token" placeholder="x-api-token">
     </div>
 
-    <pre id="out"></pre>
+    <section id="result" class="result" aria-live="polite" aria-atomic="true" hidden>
+      <h4>What happened</h4>
+      <div id="explanation"></div>
+    </section>
+    <details id="technical" hidden>
+      <summary>Technical details (JSON response)</summary>
+      <pre id="out"></pre>
+    </details>
   </div>
 
   <script>
+    function explainResult(path, data) {
+      const targets = data.expanded_targets;
+      if (!Array.isArray(targets) || targets.length === 0 ||
+          typeof data.dry_run !== 'boolean') {
+        throw new Error('Unexpected response');
+      }
+      const count = targets.length;
+      const scope = count === 1 ? `Number: ${targets[0]}.` :
+        `${count} numbers: ${targets.join(', ')}.`;
+      const lines = [scope];
+      let tone = data.dry_run ? 'warning' : 'success';
+      if (data.dry_run) lines.push('Dry run — no changes were made.');
+
+      if (path === 'fix/enp') {
+        if (!['NXP1', 'NXP2'].includes(data.enp_target)) throw new Error('Missing ENP target');
+        if (data.dry_run) {
+          lines.push(`Matching ENP records would be assigned to ${data.enp_target}, marked as not free and reserved until 1 January 2050. Their outporting date would be cleared.`);
+          lines.push('This preview does not check whether these numbers exist in ENP.');
+        } else {
+          if (!Array.isArray(data.updated_dns) || !Array.isArray(data.expanded_dns)) {
+            throw new Error('Missing ENP update results');
+          }
+          const updated = new Set(data.updated_dns.map(String));
+          lines.push(`${data.updated_dns.length} ENP record(s) updated for ${data.enp_target}. Updated numbers are marked as not free, reserved until 1 January 2050 and have their outporting date cleared.`);
+          const missing = targets.filter((_, i) => !updated.has(String(data.expanded_dns[i])));
+          if (missing.length) {
+            tone = 'warning';
+            lines.push(`No ENP record was updated for: ${missing.join(', ')}. Check these numbers in ENP.`);
+          }
+        }
+        lines.push('This action only updates ENP. Routing cache and dispatcher cleanup are separate actions.');
+      } else if (path === 'fix/nprn') {
+        if (data.dry_run) {
+          lines.push('The stored nprn-routing cache entry for each number would be removed. This preview does not check whether the entries exist.');
+        } else {
+          if (!Array.isArray(data.deleted_counts) || data.deleted_counts.length !== count ||
+              !data.deleted_counts.every(n => n === 0 || n === 1)) {
+            throw new Error('Missing routing cache results');
+          }
+          const removed = data.deleted_counts.reduce((a, b) => a + b, 0);
+          lines.push(`${removed} routing cache entry/entries removed. This clears stored nprn-routing information for those numbers.`);
+          if (removed < count) lines.push(`For ${count - removed} number(s), no cache entry existed, so nothing needed to be removed.`);
+        }
+        lines.push('This action only clears the routing cache. ENP and dispatcher records are unchanged by this action.');
+      } else if (path === 'fix/disp') {
+        const rows = data.dry_run ? data.would_delete_count : data.deleted_count;
+        if (!Number.isInteger(rows) || rows < 0) throw new Error('Missing dispatcher results');
+        if (data.dry_run) {
+          lines.push(`${rows} matching dispatcher provisioning record(s) would be removed.`);
+        } else {
+          lines.push(`${rows} dispatcher provisioning record(s) removed.`);
+          if (rows === 0) lines.push('No matching dispatcher records were found; nothing was removed.');
+          lines.push('Next step: reprovision the number(s) in the pSuite rich client. This tool does not reprovision them.');
+        }
+        lines.push('The record count can differ from the number count because a number may have multiple provisioning records.');
+      } else {
+        throw new Error('Unknown action');
+      }
+      return { tone, lines };
+    }
+
+    function showExplanation(tone, lines) {
+      const result = document.getElementById('result');
+      const explanation = document.getElementById('explanation');
+      explanation.replaceChildren();
+      for (const line of lines) {
+        const paragraph = document.createElement('p');
+        paragraph.textContent = line;
+        explanation.appendChild(paragraph);
+      }
+      result.dataset.tone = tone;
+      result.hidden = false;
+    }
+
     async function callFix(path) {
+      const buttons = document.querySelectorAll('.btn-row button');
+      if (Array.from(buttons).some(button => button.disabled)) return;
       const input      = document.getElementById('inp').value;
       const dry_run    = document.getElementById('dry').checked;
       const enp_target = document.getElementById('enptarget').value;
       const token      = document.getElementById('token').value;
 
-      const res = await fetch(path, {
-        method:  'POST',
-        headers: { 'Content-Type': 'application/json', 'x-api-token': token },
-        body:    JSON.stringify({ input, dry_run, enp_target })
-      });
-
-      let text = await res.text();
-      try { text = JSON.stringify(JSON.parse(text), null, 2); } catch(e) {}
-      document.getElementById('out').textContent = text;
+      buttons.forEach(button => { button.disabled = true; });
+      document.getElementById('technical').hidden = true;
+      document.getElementById('out').textContent = '';
+      showExplanation('pending', ['Processing your request…']);
+      try {
+        const res = await fetch(path, {
+          method:  'POST',
+          headers: { 'Content-Type': 'application/json', 'x-api-token': token },
+          body:    JSON.stringify({ input, dry_run, enp_target })
+        });
+        const raw = await res.text();
+        let data;
+        try { data = JSON.parse(raw); } catch (e) {}
+        document.getElementById('out').textContent = data === undefined ? raw : JSON.stringify(data, null, 2);
+        document.getElementById('technical').hidden = false;
+        if (!res.ok) {
+          const message = res.status === 401 ? 'The API token is missing or incorrect.' :
+            res.status === 400 || res.status === 422 ? 'The request was rejected. Check the number or range and ENP target; see technical details for the reason.' :
+            'The request failed. Changes may have been applied before the error; check the affected system before retrying.';
+          showExplanation('warning', [`Request unsuccessful (HTTP ${res.status}).`, message]);
+          return;
+        }
+        try {
+          const summary = explainResult(path, data || {});
+          showExplanation(summary.tone, summary.lines);
+        } catch (e) {
+          showExplanation('warning', ['The server responded, but the result could not be interpreted. Check the technical details and affected system before retrying.']);
+        }
+      } catch (e) {
+        showExplanation('warning', ['No complete response was received. The outcome is unknown: changes may have been applied. Check the affected system before retrying.']);
+      } finally {
+        buttons.forEach(button => { button.disabled = false; });
+      }
     }
   </script>
 </body>
 </html>
+
 
