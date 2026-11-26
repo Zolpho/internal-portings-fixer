@@ -29,7 +29,15 @@ Reads the complete ENP `numbers` row for each DN before making a change, then up
 | `system_id = 999` | Inbound calls blocked |
 | Any other combination | Unrecognized routing (raw values are shown) |
 
-NXP1 writes `500 / 98067`; NXP2 writes `510 / 98019`.
+The ENP target selector accepts NXP1, NXP2 and Talk:
+
+| Target | system_id | nprn | product_id |
+| --- | --- | --- | --- |
+| NXP1 | 500 | 98067 | 1 |
+| NXP2 | 510 | 98019 | 1 |
+| Talk | 1 | 98019 | 1 |
+
+Talk is displayed as "Porta Talk" when describing the current or confirmed ENP routing. Like the other targets, it sets the reservation timestamp to `2050-01-01 00:00:00`, marks the number as not free, and clears the outporting timestamp. Selecting Talk sets `product_id = 1` even if the previous record used `product_id = 2`.
 
 Live ENP fixes lock the matched rows, update only those rows, and run a second SELECT in the same transaction. A readback mismatch rolls back the transaction. The response is returned after successful transaction completion.
 

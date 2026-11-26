@@ -240,6 +240,7 @@
         <select id="enptarget">
           <option value="NXP1" selected>NXP1</option>
           <option value="NXP2">NXP2</option>
+          <option value="Talk">Talk</option>
         </select>
       </div>
     </div>
@@ -298,7 +299,7 @@
       if (data.dry_run) lines.push('Dry run — no changes were made.');
 
       if (path === 'fix/enp') {
-        if (!['NXP1', 'NXP2'].includes(data.enp_target)) throw new Error('Missing ENP target');
+        if (!['NXP1', 'NXP2', 'Talk'].includes(data.enp_target)) throw new Error('Missing ENP target');
         if (!Array.isArray(data.enp_results) || !Array.isArray(data.missing_dns) ||
             !data.planned_changes || (!data.dry_run && data.verified !== true)) {
           throw new Error('Missing ENP before/after results');

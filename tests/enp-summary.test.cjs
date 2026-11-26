@@ -33,6 +33,28 @@ test('NXP2 readback is shown with its corrected system and nprn', () => {
   assert.match(explain(data).lines.join(' '), /NXP2 \(system_id: 510, nprn: 98019\)/);
 });
 
+test('Talk is selectable and produces a confirmed Porta Talk summary', () => {
+  assert.match(html, /<option value="Talk">Talk<\/option>/);
+  const talkPlan = {...planned, system_id: 1, nprn: 98019, product_id: 1};
+  const data = {...base, enp_target: 'Talk', planned_changes: talkPlan,
+    enp_results: [{dn: '41445208800', before: {...before, routing: 'NXP1', system_id: 500, nprn: 98067},
+      after: {...talkPlan, routing: 'Porta Talk'}}]};
+  const summary = explain(data);
+  assert.equal(summary.tone, 'success');
+  assert.match(summary.lines.join(' '), /After the change, number 41445208800.*Porta Talk \(system_id: 1, nprn: 98019\)/);
+});
+
+test('Talk dry run describes the proposed destination without claiming a change', () => {
+  const data = {...base, enp_target: 'Talk', dry_run: true, verified: false,
+    planned_changes: {...planned, system_id: 1, nprn: 98019, product_id: 1},
+    enp_results: [{dn: '41445208800', before, after: null}]};
+  const summary = explain(data);
+  assert.equal(summary.tone, 'warning');
+  assert.match(summary.lines.join(' '), /Proposed routing for 41445208800: Talk \(system_id: 1, nprn: 98019\)/);
+  assert.match(summary.lines.join(' '), /no changes were made/);
+  assert.doesNotMatch(summary.lines.join(' '), /After the change/);
+});
+
 test('dry run displays current state and proposed values without claiming an update', () => {
   const summary = explain({...base, dry_run: true, verified: false,
     enp_results: [{dn: '41445208800', before, after: null}]});

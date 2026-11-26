@@ -78,8 +78,8 @@ class EnpTests(unittest.TestCase):
         self.assertEqual(encoded["before"][0]["inserted_tstamp"], "2014-03-17T11:28:10.109554")
         self.assertEqual(encoded["enp_results"][0]["before"]["reservation_tstamp"], "2050-01-01T00:00:00")
 
-    def test_live_reads_before_then_updates_then_queries_after_for_both_targets(self):
-        for target, system, nprn in [("NXP1", 500, 98067), ("NXP2", 510, 98019)]:
+    def test_live_reads_before_then_updates_then_queries_after_for_all_targets(self):
+        for target, system, nprn in [("NXP1", 500, 98067), ("NXP2", 510, 98019), ("Talk", 1, 98019)]:
             with self.subTest(target=target):
                 self.cursor.reset_mock()
                 before = original_row()
@@ -90,7 +90,10 @@ class EnpTests(unittest.TestCase):
                 self.assertEqual(result["after"], [after])
                 self.assertEqual(result["updated_dns"], [before["dn"]])
                 self.assertTrue(result["verified"])
-                self.assertEqual(result["enp_results"][0]["after"]["routing"], target)
+                self.assertEqual(result["enp_results"][0]["after"]["routing"],
+                                 "Porta Talk" if target == "Talk" else target)
+                self.assertEqual(result["planned_changes"]["product_id"], 1)
+                self.assertEqual(result["after"][0]["product_id"], 1)
                 calls = self.cursor.execute.call_args_list
                 self.assertEqual(len(calls), 3)
                 self.assertIn("FOR UPDATE", calls[0].args[0])
@@ -98,6 +101,19 @@ class EnpTests(unittest.TestCase):
                 self.assertEqual(calls[1].args[1], (datetime(2050, 1, 1), system, nprn, [before["id"]]))
                 self.assertTrue(calls[2].args[0].startswith("SELECT *"))
                 self.assertEqual(calls[2].args[1], ([before["id"]],))
+
+    def test_talk_dry_run_reads_current_row_and_plans_product_one(self):
+        before = original_row()
+        self.cursor.fetchall.return_value = [before]
+        result = self.execute(dry_run=True, target="Talk")
+        self.assertEqual(result["enp_target"], "Talk")
+        self.assertEqual(result["planned_changes"]["system_id"], 1)
+        self.assertEqual(result["planned_changes"]["nprn"], 98019)
+        self.assertEqual(result["planned_changes"]["product_id"], 1)
+        self.assertEqual(result["before"][0]["product_id"], 2)
+        self.assertIsNone(result["after"])
+        self.assertEqual(self.cursor.execute.call_count, 1)
+        self.assertTrue(self.cursor.execute.call_args.args[0].startswith("SELECT *"))
 
     def test_missing_number_is_reported_without_update(self):
         for dry in [True, False]:

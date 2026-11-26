@@ -41,7 +41,7 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 class FixRequest(BaseModel):
     input: str
     dry_run: bool = False
-    enp_target: Literal["NXP1", "NXP2"] = "NXP1"
+    enp_target: Literal["NXP1", "NXP2", "Talk"] = "NXP1"
 
 
 def require_token(req: Request):
@@ -151,6 +151,7 @@ def index():
 ENP_MAP = {
     "NXP1": {"system_id": 500, "nprn": 98067},
     "NXP2": {"system_id": 510, "nprn": 98019},
+    "Talk": {"system_id": 1, "nprn": 98019},
 }
 ENP_RESERVATION = datetime(2050, 1, 1)
 
