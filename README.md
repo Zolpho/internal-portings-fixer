@@ -5,19 +5,37 @@ Small FastAPI web app to correct “internal porting” inconsistencies across:
 - **nprn-routing**: Redis (DB 9) key `nprn:routing:<dn>`
 - **pSuite / dispatcher-api2**: MariaDB table `cli_provisioning`
 
-The workflow and fixes are based on the internal “Internal portings” procedure (Scenario 1: wholesale 98019 → NXP1 98067)
+The workflow and fixes are based on the internal “Internal portings” procedure:
 https://wiki.nexphone.ch/display/NETVOIP/Internal+portings
 
 ## What it fixes
 
 ### fix ENP
-Updates the ENP `numbers` row for each DN:
+Reads the complete ENP `numbers` row for each DN before making a change, then updates matching records:
 - `reservation_tstamp = '2050-01-01 00:00:00'`
+- `number_is_free = false`
 - `product_id = 1`
-- `system_id = 500`
-- `nprn = 98067`
+- `system_id` and `nprn` according to the selected target below
 - `outporting_tstamp = NULL`
 - `lastupdated_tstamp = NOW()`
+
+| ENP condition | Routing description |
+| --- | --- |
+| `system_id` NULL or empty | Not assigned |
+| `system_id = 1` | Porta Talk |
+| `system_id = 10` or `11` | Porta Wholesale |
+| `system_id = 510`, `nprn = 98019` | NXP1 |
+| `system_id = 500`, `nprn = 98067` | NXP2 |
+| `system_id = 999` | Inbound calls blocked |
+| Any other combination | Unrecognized routing (raw values are shown) |
+
+NXP1 writes `510 / 98019`; NXP2 writes `500 / 98067`. This corrects the earlier reversed target labels.
+
+Live ENP fixes lock the matched rows, update only those rows, and run a second SELECT in the same transaction. A readback mismatch rolls back the transaction. The response is returned after successful transaction completion.
+
+Technical JSON includes full `before` and `after` query results, the SELECT statements and their bound parameters under `queries`, per-record `enp_results`, and `missing_dns`. The support explanation reports the actual ENP routing and exact reservation timestamp before and after the change for each found number. Missing numbers are reported separately and are not inserted. Timestamps are displayed as returned by ENP, without browser timezone conversion.
+
+Dry-run ENP requests query the database and show the actual current state and proposed values. They perform no UPDATE, return `after: null`, and do not claim a verified change. ENP routing describes the database configuration; routing cache and dispatcher cleanup remain separate actions.
 
 ### fix nprn-routing
 Deletes the Redis routing key(s) (Redis DB 9):
@@ -49,6 +67,7 @@ When enabled, endpoints do not modify anything and return:
 - `expanded_redis_keys`: list of Redis keys that would be deleted
 
 Additionally for `/fix/disp`, dry-run returns the DB rows that would be deleted (`would_delete_rows`).
+For `/fix/enp`, dry-run returns the actual full ENP rows in `before`, with `planned_changes` and no post-change query (`after` and `queries.after` are null).
 
 ## API endpoints
 
@@ -236,3 +255,8 @@ Go to pSuite rich client and reprovision the number(s).
 Range too large (>100): reduce range size.
 
 DB connection errors: verify `.env` hosts/ports/credentials and VM LAN routing/firewall. 
+
+## Regression checks
+
+From the repository root, run `python3 -m unittest discover -s tests -v` and `node --test tests/enp-summary.test.cjs`. The Python checks use mocked database connections; no live routing records are changed. Install `requirements.txt` before running the Python checks.
+

@@ -1,5 +1,6 @@
 import os
 import re
+from datetime import datetime
 from typing import Optional, List, Dict, Any
 from typing import Literal
 
@@ -10,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import psycopg
+from psycopg.rows import dict_row
 import redis
 import pymysql
 
@@ -146,40 +148,116 @@ def index():
         return f.read()
 
 
+ENP_MAP = {
+    "NXP1": {"system_id": 510, "nprn": 98019},
+    "NXP2": {"system_id": 500, "nprn": 98067},
+}
+ENP_RESERVATION = datetime(2050, 1, 1)
+
+
+def enp_routing_label(system_id, nprn) -> str:
+    system = "" if system_id is None else str(system_id).strip()
+    routing_number = "" if nprn is None else str(nprn).strip()
+    if not system:
+        return "Not assigned"
+    if system == "1":
+        return "Porta Talk"
+    if system in ("10", "11"):
+        return "Porta Wholesale"
+    if system == "999":
+        return "Inbound calls blocked"
+    for name, cfg in ENP_MAP.items():
+        if system == str(cfg["system_id"]) and routing_number == str(cfg["nprn"]):
+            return name
+    return "Unrecognized routing"
+
+
+def enp_status(row) -> Dict[str, Any]:
+    return {
+        "routing": enp_routing_label(row["system_id"], row["nprn"]),
+        "system_id": row["system_id"],
+        "nprn": row["nprn"],
+        "reservation_tstamp": row["reservation_tstamp"],
+    }
+
+
 @app.post("/fix/enp")
 def fix_enp(req: Request, body: FixRequest):
     require_token(req)
     prev = expand_preview(body.input)
 
-    ENP_MAP = {
-        "NXP1": {"system_id": 500, "nprn": 98067},
-        "NXP2": {"system_id": 510, "nprn": 98019},
-    }
     cfg = ENP_MAP[body.enp_target]
-
-    if body.dry_run:
-        return {"dry_run": True, "enp_target": body.enp_target, **prev, **cfg}
-
     dns = prev["expanded_dns"]
-    with pg_conn() as conn, conn.cursor() as cur:
-        cur.execute(
-            """
-            UPDATE numbers
-            SET reservation_tstamp = '2050-01-01 00:00:00',
-                number_is_free = false,
-                product_id = 1,
-                system_id = %s,
-                nprn = %s,
-                outporting_tstamp = NULL,
-                lastupdated_tstamp = NOW()
-            WHERE dn = ANY(%s)
-            RETURNING dn;
-            """,
-            (cfg["system_id"], cfg["nprn"], dns),
-        )
-        updated_dns = [r[0] for r in cur.fetchall()]
+    before_query = "SELECT * FROM numbers WHERE dn = ANY(%s) ORDER BY dn, id"
+    if not body.dry_run:
+        before_query += " FOR UPDATE"
+    after_query = "SELECT * FROM numbers WHERE id = ANY(%s) ORDER BY dn, id"
+    planned_changes = {
+        **cfg,
+        "reservation_tstamp": ENP_RESERVATION,
+        "number_is_free": False,
+        "product_id": 1,
+        "outporting_tstamp": None,
+    }
+    after = None
+    updated_dns = []
+    with pg_conn() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(before_query, (dns,))
+        before = cur.fetchall()
+        ids = [row["id"] for row in before]
+        if not body.dry_run and ids:
+            cur.execute(
+                """
+                UPDATE numbers
+                SET reservation_tstamp = %s,
+                    number_is_free = false,
+                    product_id = 1,
+                    system_id = %s,
+                    nprn = %s,
+                    outporting_tstamp = NULL,
+                    lastupdated_tstamp = NOW()
+                WHERE id = ANY(%s)
+                RETURNING dn;
+                """,
+                (ENP_RESERVATION, cfg["system_id"], cfg["nprn"], ids),
+            )
+            updated_dns = [row["dn"] for row in cur.fetchall()]
+        if not body.dry_run:
+            cur.execute(after_query, (ids,))
+            after = cur.fetchall()
+            # Fail inside the transaction so a mismatched readback rolls back.
+            if ({row["id"] for row in after} != set(ids) or
+                    len(after) != len(before) or len(updated_dns) != len(before) or
+                    any(any(row[key] != value for key, value in planned_changes.items())
+                        for row in after)):
+                raise HTTPException(409, "ENP readback did not match the requested change; transaction rolled back")
 
-    return {"dry_run": False, "enp_target": body.enp_target, **prev, **cfg, "updated_dns": updated_dns}
+    found_dns = {str(row["dn"]) for row in before}
+    after_by_id = {row["id"]: row for row in (after or [])}
+    return {
+        "dry_run": body.dry_run,
+        "enp_target": body.enp_target,
+        **prev,
+        **cfg,
+        "planned_changes": planned_changes,
+        "before": before,
+        "after": after,
+        "queries": {
+            "before": {"sql": before_query, "parameters": [dns]},
+            "after": None if body.dry_run else {"sql": after_query, "parameters": [ids]},
+        },
+        "updated_dns": updated_dns,
+        "missing_dns": [dn for dn in dns if dn not in found_dns],
+        "verified": not body.dry_run,
+        "enp_results": [
+            {
+                "dn": str(row["dn"]),
+                "before": enp_status(row),
+                "after": enp_status(after_by_id[row["id"]]) if row["id"] in after_by_id else None,
+            }
+            for row in before
+        ],
+    }
 
 
 @app.post("/fix/nprn")
@@ -235,4 +313,5 @@ def fix_disp(req: Request, body: FixRequest):
         raise
     finally:
         conn.close()
+
 

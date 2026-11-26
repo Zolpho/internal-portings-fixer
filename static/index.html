@@ -275,6 +275,15 @@
   </div>
 
   <script>
+    function enpValue(value) {
+      return value === null || value === undefined || String(value).trim() === '' ?
+        'not set' : String(value).replace('T', ' ');
+    }
+
+    function describeEnpStatus(status) {
+      return `${status.routing} (system_id: ${enpValue(status.system_id)}, nprn: ${enpValue(status.nprn)}). Reservation timestamp: ${enpValue(status.reservation_tstamp)}.`;
+    }
+
     function explainResult(path, data) {
       const targets = data.expanded_targets;
       if (!Array.isArray(targets) || targets.length === 0 ||
@@ -290,20 +299,29 @@
 
       if (path === 'fix/enp') {
         if (!['NXP1', 'NXP2'].includes(data.enp_target)) throw new Error('Missing ENP target');
-        if (data.dry_run) {
-          lines.push(`Matching ENP records would be assigned to ${data.enp_target}, marked as not free and reserved until 1 January 2050. Their outporting date would be cleared.`);
-          lines.push('This preview does not check whether these numbers exist in ENP.');
-        } else {
-          if (!Array.isArray(data.updated_dns) || !Array.isArray(data.expanded_dns)) {
-            throw new Error('Missing ENP update results');
+        if (!Array.isArray(data.enp_results) || !Array.isArray(data.missing_dns) ||
+            !data.planned_changes || (!data.dry_run && data.verified !== true)) {
+          throw new Error('Missing ENP before/after results');
+        }
+        for (const result of data.enp_results) {
+          if (!result.before || (!data.dry_run && !result.after)) {
+            throw new Error('Missing ENP record status');
           }
-          const updated = new Set(data.updated_dns.map(String));
-          lines.push(`${data.updated_dns.length} ENP record(s) updated for ${data.enp_target}. Updated numbers are marked as not free, reserved until 1 January 2050 and have their outporting date cleared.`);
-          const missing = targets.filter((_, i) => !updated.has(String(data.expanded_dns[i])));
-          if (missing.length) {
-            tone = 'warning';
-            lines.push(`No ENP record was updated for: ${missing.join(', ')}. Check these numbers in ENP.`);
+          const phase = data.dry_run ? 'Current ENP routing' : 'Before the change, ENP routing was';
+          lines.push(`Number ${result.dn} — ${phase}: ${describeEnpStatus(result.before)}`);
+          if (data.dry_run) {
+            const planned = { ...data.planned_changes, routing: data.enp_target };
+            lines.push(`Proposed routing for ${result.dn}: ${describeEnpStatus(planned)} The number would be marked as not free and its outporting date cleared.`);
+          } else {
+            lines.push(`After the change, number ${result.dn} is routed in ENP to ${describeEnpStatus(result.after)} This was confirmed by reading the ENP record again.`);
           }
+        }
+        if (data.missing_dns.length) {
+          tone = 'warning';
+          lines.push(`Not found in ENP: ${data.missing_dns.join(', ')}. No change ${data.dry_run ? 'would be' : 'was'} made for these numbers.`);
+        }
+        if (!data.enp_results.length && !data.missing_dns.length) {
+          throw new Error('Empty ENP results');
         }
         lines.push('This action only updates ENP. Routing cache and dispatcher cleanup are separate actions.');
       } else if (path === 'fix/nprn') {
