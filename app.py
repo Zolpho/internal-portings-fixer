@@ -166,6 +166,7 @@ def fix_enp(req: Request, body: FixRequest):
             """
             UPDATE numbers
             SET reservation_tstamp = '2050-01-01 00:00:00',
+                number_is_free = false,
                 product_id = 1,
                 system_id = %s,
                 nprn = %s,
