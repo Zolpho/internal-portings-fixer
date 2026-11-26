@@ -8,7 +8,7 @@ const ctx = vm.createContext({});
 vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], ctx);
 const before = {routing: 'Porta Talk', system_id: 1, nprn: 98019,
   reservation_tstamp: '2025-06-09T18:30:19.038351'};
-const planned = {system_id: 510, nprn: 98019, reservation_tstamp: '2050-01-01T00:00:00'};
+const planned = {system_id: 500, nprn: 98067, reservation_tstamp: '2050-01-01T00:00:00'};
 const base = {expanded_targets: ['0445208800'], expanded_dns: ['41445208800'],
   enp_target: 'NXP1', dry_run: false, verified: true, planned_changes: planned,
   missing_dns: [], enp_results: [{dn: '41445208800', before,
@@ -22,15 +22,15 @@ test('live summary reports actual before and verified after routing and exact ti
   assert.match(text, /41445208800.*Porta Talk/);
   assert.match(text, /2025-06-09 18:30:19.038351/);
   assert.match(text, /After the change, number 41445208800.*NXP1/);
-  assert.match(text, /system_id: 510, nprn: 98019/);
+  assert.match(text, /system_id: 500, nprn: 98067/);
   assert.match(text, /2050-01-01 00:00:00/);
   assert.match(text, /confirmed by reading the ENP record again/);
 });
 
 test('NXP2 readback is shown with its corrected system and nprn', () => {
   const data = {...base, enp_target: 'NXP2', enp_results: [{dn: '41445208800', before,
-    after: {...planned, routing: 'NXP2', system_id: 500, nprn: 98067}}]};
-  assert.match(explain(data).lines.join(' '), /NXP2 \(system_id: 500, nprn: 98067\)/);
+    after: {...planned, routing: 'NXP2', system_id: 510, nprn: 98019}}]};
+  assert.match(explain(data).lines.join(' '), /NXP2 \(system_id: 510, nprn: 98019\)/);
 });
 
 test('dry run displays current state and proposed values without claiming an update', () => {

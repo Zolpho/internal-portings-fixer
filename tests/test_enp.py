@@ -49,7 +49,7 @@ class EnpTests(unittest.TestCase):
             (None, 98019, "Not assigned"), ("", 0, "Not assigned"),
             ("  ", None, "Not assigned"), (1, 98019, "Porta Talk"),
             (10, 98019, "Porta Wholesale"), (11, None, "Porta Wholesale"),
-            (510, 98019, "NXP1"), (500, 98067, "NXP2"),
+            (510, 98019, "NXP2"), (500, 98067, "NXP1"),
             (999, 98019, "Inbound calls blocked"),
             (510, 98067, "Unrecognized routing"),
             (500, 98019, "Unrecognized routing"),
@@ -67,8 +67,8 @@ class EnpTests(unittest.TestCase):
         self.assertIsNone(result["queries"]["after"])
         self.assertFalse(result["verified"])
         self.assertEqual(result["enp_results"][0]["before"]["routing"], "Porta Talk")
-        self.assertEqual(result["planned_changes"]["system_id"], 510)
-        self.assertEqual(result["planned_changes"]["nprn"], 98019)
+        self.assertEqual(result["planned_changes"]["system_id"], 500)
+        self.assertEqual(result["planned_changes"]["nprn"], 98067)
         self.assertEqual(self.cursor.execute.call_count, 1)
         sql, params = self.cursor.execute.call_args.args
         self.assertTrue(sql.startswith("SELECT *"))
@@ -79,7 +79,7 @@ class EnpTests(unittest.TestCase):
         self.assertEqual(encoded["enp_results"][0]["before"]["reservation_tstamp"], "2050-01-01T00:00:00")
 
     def test_live_reads_before_then_updates_then_queries_after_for_both_targets(self):
-        for target, system, nprn in [("NXP1", 510, 98019), ("NXP2", 500, 98067)]:
+        for target, system, nprn in [("NXP1", 500, 98067), ("NXP2", 510, 98019)]:
             with self.subTest(target=target):
                 self.cursor.reset_mock()
                 before = original_row()

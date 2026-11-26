@@ -149,8 +149,8 @@ def index():
 
 
 ENP_MAP = {
-    "NXP1": {"system_id": 510, "nprn": 98019},
-    "NXP2": {"system_id": 500, "nprn": 98067},
+    "NXP1": {"system_id": 500, "nprn": 98067},
+    "NXP2": {"system_id": 510, "nprn": 98019},
 }
 ENP_RESERVATION = datetime(2050, 1, 1)
 

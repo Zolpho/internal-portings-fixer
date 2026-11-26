@@ -24,12 +24,12 @@ Reads the complete ENP `numbers` row for each DN before making a change, then up
 | `system_id` NULL or empty | Not assigned |
 | `system_id = 1` | Porta Talk |
 | `system_id = 10` or `11` | Porta Wholesale |
-| `system_id = 510`, `nprn = 98019` | NXP1 |
-| `system_id = 500`, `nprn = 98067` | NXP2 |
+| `system_id = 510`, `nprn = 98019` | NXP2 |
+| `system_id = 500`, `nprn = 98067` | NXP1 |
 | `system_id = 999` | Inbound calls blocked |
 | Any other combination | Unrecognized routing (raw values are shown) |
 
-NXP1 writes `510 / 98019`; NXP2 writes `500 / 98067`. This corrects the earlier reversed target labels.
+NXP1 writes `500 / 98067`; NXP2 writes `510 / 98019`.
 
 Live ENP fixes lock the matched rows, update only those rows, and run a second SELECT in the same transaction. A readback mismatch rolls back the transaction. The response is returned after successful transaction completion.
 
